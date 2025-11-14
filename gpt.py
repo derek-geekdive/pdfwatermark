@@ -62,19 +62,29 @@ WM_MIN_TILE_X_MARGIN = 0.12
 WM_MIN_TILE_Y_MARGIN = 0.12
 
 """
-페이지 범위 설정:
+페이지 범위 설정 (여기서 숫자는 "사람 기준 페이지 번호" = 1페이지부터 시작):
 
 EMBED_START_PAGE = 0
 EMBED_END_PAGE   = 0  인 경우 → 모든 페이지에 워터마크.
 
-그 외의 경우:
-- start >= 0  → 해당 인덱스부터
-- start < 0   → page_count + start (파이썬 네거티브 인덱스)
+그 외의 경우 (page_count = 전체 페이지 수):
 
-- end == 0    → 마지막 페이지까지
-- end > 0     → 해당 인덱스까지 (inclusive)
-- end < 0     → page_count + end - 1
-                예: end = -1  → 마지막페이지-1 인덱스까지
+- START:
+
+    - EMBED_START_PAGE <= 0 → 1페이지부터
+    - EMBED_START_PAGE >  0 → 해당 페이지 번호부터 (1 기반)
+      예: 3 → 3페이지부터
+
+- END:
+
+    - EMBED_END_PAGE == 0  → 마지막 페이지까지
+    - EMBED_END_PAGE >  0  → 해당 페이지 번호까지 (inclusive)
+      예: 5 → 5페이지까지
+    - EMBED_END_PAGE <  0  → 끝에서부터 역으로
+        end_page = page_count + EMBED_END_PAGE
+        예: page_count=100, EMBED_END_PAGE=-1 → 99페이지까지
+
+범위가 뒤집히면(start>end) 자동으로 swap해서 정상 범위로 맞춘다.
 """
 EMBED_START_PAGE = 3
 EMBED_END_PAGE = 0
@@ -85,12 +95,12 @@ REVEAL_IMAGE_OUTPUT = "revealed.png"
 
 # ----------------- PDF reveal 설정 -----------------
 REVEAL_PDF_INPUT = EMBED_OUTPUT_PDF
-REVEAL_PDF_PAGE = 10
+REVEAL_PDF_PAGE = 10  # 0 기반 인덱스 (PyMuPDF용)
 REVEAL_PDF_DPI = 150
 REVEAL_PDF_OUTPUT = "revealed_page.png"
 
 # ----------------- reveal 공통 -----------------
-# 감마 (0<x<1 낮을수록 워터마크 더 밝게 강조) default: 0.4
+# 감마 (0<x<1 낮을수록 워터마크 더 밝게 강조)
 REVEAL_GAMMA = 0.4
 
 
@@ -109,8 +119,8 @@ def create_watermark_tile_color(
     font_path,
 ):
     """
-    text를 아주 연한 분홍색으로 여러 번 찍은 RGBA 워터마크 타일 이미지를 만든다.
-    - 흰 배경에서는 육안으로 거의 구분이 안 되도록 알파/색을 낮게 설정.
+    text를 분홍 계열로 여러 번 찍은 RGBA 워터마크 타일 이미지를 만든다.
+    - 흰 배경에서는 육안으로 거의 구분이 안 되도록 알파/색을 조절.
     - 중앙 주변에 WM_REPEAT_COUNT 만큼 배치 후 전체를 회전시킨다.
     """
     tile = Image.new("RGBA", (tile_width, tile_height), (0, 0, 0, 0))
@@ -129,7 +139,7 @@ def create_watermark_tile_color(
         except Exception:
             font = ImageFont.load_default()
 
-    # 텍스트 bbox (Pillow 10 대응)
+    # 텍스트 bbox
     bbox = font.getbbox(text)
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
@@ -139,7 +149,7 @@ def create_watermark_tile_color(
     big = Image.new("RGBA", (big_w, big_h), (0, 0, 0, 0))
     bdraw = ImageDraw.Draw(big)
 
-    # 아주 연한 분홍 + 낮은 알파
+    # 연한 분홍 + 알파
     shift = int(color_shift)
     r = 255
     g = max(0, 255 - shift)
@@ -177,36 +187,44 @@ def create_watermark_tile_color(
 
 def _compute_page_range(page_count):
     """
-    EMBED_START_PAGE, EMBED_END_PAGE 설정을 실제 인덱스 범위로 변환.
-    규칙은 상단 주석 참고.
+    EMBED_START_PAGE, EMBED_END_PAGE (1 기반 페이지 번호)를
+    PyMuPDF에서 쓰는 0 기반 인덱스 범위로 변환한다.
     """
-    # 기본: 0,0 이면 전체
+    pc = page_count
+
+    # 0,0 → 전체
     if EMBED_START_PAGE == 0 and EMBED_END_PAGE == 0:
-        return 0, page_count - 1
+        return 0, pc - 1
 
-    # start 처리
-    if EMBED_START_PAGE >= 0:
-        start = EMBED_START_PAGE
+    # ---- START (1 기반) ----
+    if EMBED_START_PAGE <= 0:
+        start_page = 1
     else:
-        start = page_count + EMBED_START_PAGE  # 네거티브 인덱싱
-    start = max(0, min(start, page_count - 1))
+        start_page = min(EMBED_START_PAGE, pc)
 
-    # end 처리
+    start_idx = start_page - 1  # 0 기반으로 변환
+
+    # ---- END (1 기반 / 네거티브) ----
     if EMBED_END_PAGE == 0:
-        # 0은 "끝까지" 의미 (start만 지정된 케이스 지원)
-        end = page_count - 1
+        # 0은 "마지막 페이지까지"
+        end_page = pc
     elif EMBED_END_PAGE > 0:
-        end = EMBED_END_PAGE
+        # 명시적 페이지 번호 (1 기반)
+        end_page = min(EMBED_END_PAGE, pc)
     else:
-        # 예: end=-1 → 마지막페이지-1 까지
-        end = page_count + EMBED_END_PAGE - 1
-    end = max(0, min(end, page_count - 1))
+        # 음수: 끝에서부터 역으로
+        # 예: pc=100, -1 → page 99까지
+        end_page = pc + EMBED_END_PAGE
+        if end_page < 1:
+            end_page = 1
+
+    end_idx = end_page - 1  # 0 기반
 
     # 범위 뒤집힌 경우 자동 보정
-    if end < start:
-        start, end = end, start
+    if end_idx < start_idx:
+        start_idx, end_idx = end_idx, start_idx
 
-    return start, end
+    return start_idx, end_idx
 
 
 def embed_watermark_to_pdf():
