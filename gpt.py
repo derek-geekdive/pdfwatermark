@@ -11,11 +11,12 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 # 실행 모드: "embed", "reveal_image", "reveal_pdf"
 # MODE = "embed"
-# MODE = "reveal_image"
-MODE = "reveal_pdf"
+MODE = "reveal_image"
+# MODE = "reveal_pdf"
+
 
 # ----------------- 공통 워터마크 설정 -----------------
-WATERMARK_TEXT = "USER-14"
+WATERMARK_TEXT = "A53FM1"
 
 # ----------------- PDF 워터마크 삽입 설정 -----------------
 EMBED_INPUT_PDF = "original.pdf"
@@ -26,12 +27,12 @@ TILE_WIDTH = 1024
 TILE_HEIGHT = 512
 
 # 폰트 크기 (타일 짧은 변 대비 비율)
-FONT_SCALE = 0.18  # 0.0 ~ 1.0
+FONT_SCALE = 0.12  # 0.0 ~ 1.0
 
 # 텍스트 회전 각도
-FONT_ANGLE = -30.0  # degree
+FONT_ANGLE = -10.0  # degree
 
-# 투명도 (1~255, 낮을수록 덜 보임)
+# 투명도 (1~255, 낮을수록 덜 보임), default: 4
 FONT_ALPHA = 4
 
 # 색 기울기 (G/B를 얼마나 깎을지, 붉은 기운 조절)
@@ -60,9 +61,23 @@ WM_OFFSET_Y_FACTOR = 1.2
 WM_MIN_TILE_X_MARGIN = 0.12
 WM_MIN_TILE_Y_MARGIN = 0.12
 
-# 워터마크 삽입 페이지 범위 (0 기반, None이면 전체)
-EMBED_FIRST_PAGE = None
-EMBED_LAST_PAGE = None
+"""
+페이지 범위 설정:
+
+EMBED_START_PAGE = 0
+EMBED_END_PAGE   = 0  인 경우 → 모든 페이지에 워터마크.
+
+그 외의 경우:
+- start >= 0  → 해당 인덱스부터
+- start < 0   → page_count + start (파이썬 네거티브 인덱스)
+
+- end == 0    → 마지막 페이지까지
+- end > 0     → 해당 인덱스까지 (inclusive)
+- end < 0     → page_count + end - 1
+                예: end = -1  → 마지막페이지-1 인덱스까지
+"""
+EMBED_START_PAGE = 3
+EMBED_END_PAGE = 0
 
 # ----------------- 이미지 reveal 설정 -----------------
 REVEAL_IMAGE_INPUT = "screenshot.png"
@@ -70,13 +85,13 @@ REVEAL_IMAGE_OUTPUT = "revealed.png"
 
 # ----------------- PDF reveal 설정 -----------------
 REVEAL_PDF_INPUT = EMBED_OUTPUT_PDF
-REVEAL_PDF_PAGE = 0
+REVEAL_PDF_PAGE = 10
 REVEAL_PDF_DPI = 150
 REVEAL_PDF_OUTPUT = "revealed_page.png"
 
 # ----------------- reveal 공통 -----------------
-# 감마 (<1일수록 워터마크 더 밝게 강조)
-REVEAL_GAMMA = 0.5
+# 감마 (0<x<1 낮을수록 워터마크 더 밝게 강조) default: 0.4
+REVEAL_GAMMA = 0.4
 
 
 # ===================================================
@@ -141,7 +156,6 @@ def create_watermark_tile_color(
     offsets = WM_OFFSETS[: max(0, min(WM_REPEAT_COUNT, len(WM_OFFSETS)))]
 
     if not offsets:
-        # 한 개도 없으면 중앙에 한 번만
         offsets = [(0.0, 0.0)]
 
     for ox, oy in offsets:
@@ -159,6 +173,40 @@ def create_watermark_tile_color(
     cropped = rotated.crop((left, top, left + tile_width, top + tile_height))
 
     return cropped
+
+
+def _compute_page_range(page_count):
+    """
+    EMBED_START_PAGE, EMBED_END_PAGE 설정을 실제 인덱스 범위로 변환.
+    규칙은 상단 주석 참고.
+    """
+    # 기본: 0,0 이면 전체
+    if EMBED_START_PAGE == 0 and EMBED_END_PAGE == 0:
+        return 0, page_count - 1
+
+    # start 처리
+    if EMBED_START_PAGE >= 0:
+        start = EMBED_START_PAGE
+    else:
+        start = page_count + EMBED_START_PAGE  # 네거티브 인덱싱
+    start = max(0, min(start, page_count - 1))
+
+    # end 처리
+    if EMBED_END_PAGE == 0:
+        # 0은 "끝까지" 의미 (start만 지정된 케이스 지원)
+        end = page_count - 1
+    elif EMBED_END_PAGE > 0:
+        end = EMBED_END_PAGE
+    else:
+        # 예: end=-1 → 마지막페이지-1 까지
+        end = page_count + EMBED_END_PAGE - 1
+    end = max(0, min(end, page_count - 1))
+
+    # 범위 뒤집힌 경우 자동 보정
+    if end < start:
+        start, end = end, start
+
+    return start, end
 
 
 def embed_watermark_to_pdf():
@@ -182,10 +230,7 @@ def embed_watermark_to_pdf():
 
     doc = fitz.open(EMBED_INPUT_PDF)
 
-    start = EMBED_FIRST_PAGE if EMBED_FIRST_PAGE is not None else 0
-    end = EMBED_LAST_PAGE if EMBED_LAST_PAGE is not None else doc.page_count - 1
-    start = max(0, start)
-    end = min(doc.page_count - 1, end)
+    start, end = _compute_page_range(doc.page_count)
 
     for page_index in range(start, end + 1):
         page = doc[page_index]
@@ -198,7 +243,7 @@ def embed_watermark_to_pdf():
 
     doc.save(EMBED_OUTPUT_PDF)
     doc.close()
-    print(f"[embed] 완료: {EMBED_OUTPUT_PDF}")
+    print(f"[embed] 완료: {EMBED_OUTPUT_PDF} (pages {start}..{end})")
 
 
 def reveal_color_from_pil(img, gamma):
