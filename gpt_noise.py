@@ -193,7 +193,7 @@ def decode_from_image(
 
     collapsed_bits = []
     for i in range(groups):
-        chunk = raw_bits[i * repeat : (i + 1) * repeat]
+        chunk = raw_bits[i * repeat: (i + 1) * repeat]
         ones = sum(chunk)
         zeros = len(chunk) - ones
         bit = 1 if ones > zeros else 0
@@ -206,7 +206,7 @@ def decode_from_image(
     if needed_bits > len(collapsed_bits):
         raise ValueError("decoded length exceeds available bits (길이 헤더가 깨진 듯)")
 
-    data_bits = collapsed_bits[16 : 16 + msg_len * 8]
+    data_bits = collapsed_bits[16: 16 + msg_len * 8]
     msg_bytes = bits_to_bytes(data_bits)
     try:
         return msg_bytes.decode("utf-8", errors="strict")
