@@ -10,8 +10,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 # ===================================================
 
 # 실행 모드: "embed", "reveal_image", "reveal_pdf"
-# MODE = "embed"
-MODE = "reveal_image"
+MODE = "embed"
+# MODE = "reveal_image"
 # MODE = "reveal_pdf"
 
 
@@ -36,7 +36,7 @@ FONT_ANGLE = -5.0  # degree
 FONT_ALPHA = 4
 
 # 색 기울기 (10~80 G/B를 얼마나 깎을지, 붉은 기운 조절), default: 40
-FONT_COLOR_SHIFT = 40
+FONT_COLOR_SHIFT = 50
 
 # 폰트 파일 경로 (None이면 기본 폰트 시도)
 FONT_PATH = None  # 예: r"C:\Windows\Fonts\malgun.ttf"
@@ -123,8 +123,6 @@ def create_watermark_tile_color(
     - 흰 배경에서는 육안으로 거의 구분이 안 되도록 알파/색을 조절.
     - 중앙 주변에 WM_REPEAT_COUNT 만큼 배치 후 전체를 회전시킨다.
     """
-    tile = Image.new("RGBA", (tile_width, tile_height), (0, 0, 0, 0))
-
     # 폰트 준비
     size = max(8, int(min(tile_width, tile_height) * font_scale))
     font = None
