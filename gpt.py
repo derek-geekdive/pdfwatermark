@@ -16,7 +16,7 @@ MODE = "reveal_image"
 
 
 # ----------------- 공통 워터마크 설정 -----------------
-WATERMARK_TEXT = "A53FM1"
+WATERMARK_TEXT = "M12DF2"
 
 # ----------------- PDF 워터마크 삽입 설정 -----------------
 EMBED_INPUT_PDF = "original.pdf"
@@ -30,12 +30,12 @@ TILE_HEIGHT = 512
 FONT_SCALE = 0.12  # 0.0 ~ 1.0
 
 # 텍스트 회전 각도
-FONT_ANGLE = -10.0  # degree
+FONT_ANGLE = -5.0  # degree
 
 # 투명도 (1~255, 낮을수록 덜 보임), default: 4
 FONT_ALPHA = 4
 
-# 색 기울기 (G/B를 얼마나 깎을지, 붉은 기운 조절)
+# 색 기울기 (10~80 G/B를 얼마나 깎을지, 붉은 기운 조절), default: 40
 FONT_COLOR_SHIFT = 40
 
 # 폰트 파일 경로 (None이면 기본 폰트 시도)
