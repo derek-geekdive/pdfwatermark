@@ -10,9 +10,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 # ===================================================
 
 # 실행 모드: "embed", "reveal_image", "reveal_pdf"
-MODE = "embed"
+# MODE = "embed"
 # MODE = "reveal_image"
-# MODE = "reveal_pdf"
+MODE = "reveal_pdf"
 
 
 # ----------------- 공통 워터마크 설정 -----------------
@@ -32,10 +32,10 @@ FONT_SCALE = 0.12  # 0.0 ~ 1.0
 # 텍스트 회전 각도
 FONT_ANGLE = -5.0  # degree
 
-# 투명도 (1~255, 낮을수록 덜 보임), default: 4
+# 투명도 (1~255, 낮을수록 덜 보임)
 FONT_ALPHA = 4
 
-# 색 기울기 (10~80 G/B를 얼마나 깎을지, 붉은 기운 조절), default: 40
+# 색 기울기 (10~80 G/B를 얼마나 깎을지, 붉은 기운 조절)
 FONT_COLOR_SHIFT = 50
 
 # 폰트 파일 경로 (None이면 기본 폰트 시도)
@@ -94,10 +94,13 @@ REVEAL_IMAGE_INPUT = "screenshot.png"
 REVEAL_IMAGE_OUTPUT = "revealed.png"
 
 # ----------------- PDF reveal 설정 -----------------
-REVEAL_PDF_INPUT = EMBED_OUTPUT_PDF
-REVEAL_PDF_PAGE = 10  # 0 기반 인덱스 (PyMuPDF용)
-REVEAL_PDF_DPI = 150
-REVEAL_PDF_OUTPUT = "revealed_page.png"
+REVEAL_PDF_INPUT = EMBED_OUTPUT_PDF   # watermarked.pdf
+REVEAL_PDF_DPI = 96                   # 96~120 정도 권장 (150은 과하긴 함)
+REVEAL_PDF_OUTPUT = "revealed.pdf"    # 모든 페이지 reveal 적용된 새 PDF
+
+# reveal 시 JPEG 설정 (용량 줄이기용)
+REVEAL_JPEG_QUALITY = 65              # 50~70 사이 추천
+REVEAL_JPEG_OPTIMIZE = True
 
 # ----------------- reveal 공통 -----------------
 # 감마 (0<x<1 낮을수록 워터마크 더 밝게 강조)
@@ -204,21 +207,16 @@ def _compute_page_range(page_count):
 
     # ---- END (1 기반 / 네거티브) ----
     if EMBED_END_PAGE == 0:
-        # 0은 "마지막 페이지까지"
         end_page = pc
     elif EMBED_END_PAGE > 0:
-        # 명시적 페이지 번호 (1 기반)
         end_page = min(EMBED_END_PAGE, pc)
     else:
-        # 음수: 끝에서부터 역으로
-        # 예: pc=100, -1 → page 99까지
         end_page = pc + EMBED_END_PAGE
         if end_page < 1:
             end_page = 1
 
     end_idx = end_page - 1  # 0 기반
 
-    # 범위 뒤집힌 경우 자동 보정
     if end_idx < start_idx:
         start_idx, end_idx = end_idx, start_idx
 
@@ -301,22 +299,48 @@ def reveal_watermark_from_image_file():
 
 
 def reveal_watermark_from_pdf():
-    doc = fitz.open(REVEAL_PDF_INPUT)
-    if not (0 <= REVEAL_PDF_PAGE < doc.page_count):
-        doc.close()
-        raise IndexError("REVEAL_PDF_PAGE out of range")
+    """
+    REVEAL_PDF_INPUT 전체 페이지에 대해 워터마크 reveal을 적용하고,
+    동일한 페이지 수를 가진 REVEAL_PDF_OUTPUT(PDF)을 생성한다.
+    각 페이지는 그레이스케일 JPEG로 저장해서 용량을 줄인다.
+    """
+    src = fitz.open(REVEAL_PDF_INPUT)
+    out_doc = fitz.open()
 
-    page = doc[REVEAL_PDF_PAGE]
     zoom = REVEAL_PDF_DPI / 72.0
     mat = fitz.Matrix(zoom, zoom)
-    pix = page.get_pixmap(matrix=mat, alpha=False)
-    mode = "RGBA" if pix.alpha else "RGB"
-    img = Image.frombytes(mode, [pix.width, pix.height], pix.samples)
-    doc.close()
 
-    out = reveal_color_from_pil(img, gamma=REVEAL_GAMMA)
-    out.save(REVEAL_PDF_OUTPUT)
-    print(f"[reveal-pdf] 저장: {REVEAL_PDF_OUTPUT}")
+    page_count = src.page_count
+
+    for page_index in range(page_count):
+        page = src[page_index]
+
+        # 원본 페이지 렌더링
+        pix = page.get_pixmap(matrix=mat, alpha=False)
+        mode = "RGBA" if pix.alpha else "RGB"
+        img = Image.frombytes(mode, [pix.width, pix.height], pix.samples)
+
+        # 워터마크 reveal → 그레이스케일
+        revealed = reveal_color_from_pil(img, gamma=REVEAL_GAMMA)
+
+        # JPEG 바이트로 변환 (용량 절약)
+        buf = io.BytesIO()
+        revealed.save(
+            buf,
+            format="JPEG",
+            quality=REVEAL_JPEG_QUALITY,
+            optimize=REVEAL_JPEG_OPTIMIZE,
+        )
+        jpeg_bytes = buf.getvalue()
+
+        # 새 페이지(원본과 같은 물리 크기)에 JPEG 삽입
+        new_page = out_doc.new_page(width=page.rect.width, height=page.rect.height)
+        new_page.insert_image(new_page.rect, stream=jpeg_bytes, keep_proportion=False)
+
+    src.close()
+    out_doc.save(REVEAL_PDF_OUTPUT)
+    out_doc.close()
+    print(f"[reveal-pdf] 저장: {REVEAL_PDF_OUTPUT} (pages={page_count})")
 
 
 if __name__ == "__main__":
